@@ -45,7 +45,12 @@ describe('panel server', () => {
   })
 
   it('serves the React panel shell and keeps the status API available', async () => {
-    panel = await createPanelServer(0)
+    const directory = mkdtempSync(join(tmpdir(), 'panel-first-run-'))
+    temporaryDirectories.push(directory)
+    panel = await createPanelServer(0, {
+      configFile: join(directory, 'config.json'),
+      localResourceDirectory: directory,
+    })
 
     const [page, status, favicon] = await Promise.all([
       fetch(panel.url).then((response) => response.text()),
@@ -57,6 +62,7 @@ describe('panel server', () => {
     expect(page).toContain('/main.tsx')
     expect(status).toEqual(expect.objectContaining({
       connected: false,
+      mcpConfigured: false,
       cachedAuth: expect.any(Boolean),
       localResources: expect.any(Array),
       localResourceError: expect.any(String),
