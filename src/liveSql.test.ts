@@ -93,6 +93,21 @@ describe('createLiveSqlRunner', () => {
 })
 
 describe('createCliSqlRunner', () => {
+  it('accepts empty data objects while rejecting unexpected SQL result shapes', async () => {
+    const explore = vi.fn()
+      .mockResolvedValueOnce({ ran: true, data: { data: {} } })
+      .mockResolvedValueOnce({ ran: true, data: { data: { unexpected: true } } })
+    const live = await createCliSqlRunner({
+      resources: { database: 'postgresDb' },
+      checkoutDir: '/cli-checkout',
+      environmentName: 'staging',
+      explore,
+    })
+
+    await expect(live.runSql('database', 'SELECT 1 WHERE FALSE')).resolves.toEqual([])
+    await expect(live.runSql('database', 'SELECT 1')).rejects.toThrow(/unsupported row result/)
+  })
+
   it('runs read-only SQL through the generated CLI resource binding', async () => {
     const explore = vi.fn().mockResolvedValue({ ran: true, data: { data: [{ total: 42 }] } })
     const live = await createCliSqlRunner({

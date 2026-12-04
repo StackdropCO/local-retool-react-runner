@@ -131,7 +131,7 @@ export async function startServer(opts: {
     const endpoint = req.params.endpoint
     // package.json's resourceReferencesByFile can lag behind new endpoints (it is refreshed by
     // Retool, not by local edits): an endpoint with no entry gets every app resource.
-    const endpointRefs = refsByEndpoint[endpoint] ?? Object.values(refsByEndpoint).flat()
+    const endpointRefs = Object.hasOwn(refsByEndpoint, endpoint) ? refsByEndpoint[endpoint] : refs
     const endpointResourceIds = new Set(endpointRefs.map((ref) => ref.name))
     const endpointMap = Object.fromEntries(
       Object.entries(map).filter(([resourceId]) => endpointResourceIds.has(resourceId)),

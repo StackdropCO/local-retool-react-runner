@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -156,6 +156,54 @@ describe('current user emulation', () => {
       })
     } finally {
       await server.close()
+      rmSync(appDir, { recursive: true, force: true })
+    }
+  }, 15_000)
+})
+
+describe('backend RPC resource compatibility', () => {
+  it('returns a raw SQL result from an endpoint missing from the app manifest', async () => {
+    const appDir = mkdtempSync(join(tmpdir(), 'local-mcp-raw-query-'))
+    mkdirSync(join(appDir, 'frontend'))
+    mkdirSync(join(appDir, 'backend'))
+    writeFileSync(join(appDir, 'package.json'), JSON.stringify({
+      retool: { app: { resourceReferencesByFile: {
+        'backend/existing.ts': [{ name: 'test-db-id', displayName: 'Test DB', type: 'postgresql' }],
+        'backend/empty.ts': [],
+      } } },
+    }))
+    writeFileSync(join(appDir, 'frontend', 'package.json'), '{}')
+    writeFileSync(join(appDir, 'frontend', 'App.tsx'), 'export default function App() { return null }')
+    const query = 'export default () => testStreamDb.queryStreamRaw("SELECT $1 AS ok", [1])'
+    writeFileSync(join(appDir, 'backend', 'empty.ts'), query)
+    writeFileSync(join(appDir, 'backend', 'newEndpoint.ts'), query)
+    const mcp = {
+      ...environmentCheckingMcp(),
+      getResourceBindings: async () => [
+        { resource_id: 'test-db-id', variable_name: 'testStreamDb', type: 'postgresql' },
+      ],
+      executeResourceTs: vi.fn().mockResolvedValue({ data: [{ ok: 1 }] }),
+    }
+
+    try {
+      const server = await startServer({
+        appDir, port: await freePort(), writes: false, environmentName: 'staging', mcp,
+      })
+      try {
+        const empty = await fetch(`${server.url}/rpc/empty`, { method: 'POST' })
+        expect(empty.status).toBe(400)
+        const result = await fetch(`${server.url}/rpc/newEndpoint`, { method: 'POST' })
+        expect(result.ok).toBe(true)
+        await expect(result.json()).resolves.toEqual({ result: { data: [{ ok: 1 }] } })
+        expect(mcp.executeResourceTs.mock.calls).toEqual([
+          [['test-db-id'], 'return true', 'staging'],
+          [['test-db-id'], 'return await testStreamDb.query("SELECT $1 AS ok", [1])', 'staging', { safeRead: true }],
+        ])
+      } finally {
+        await server.close()
+      }
+    } finally {
+      Reflect.deleteProperty(globalThis, 'testStreamDb')
       rmSync(appDir, { recursive: true, force: true })
     }
   }, 15_000)

@@ -49,10 +49,13 @@ export type CliSqlRunnerOptions = {
 
 function rowsFromResult<T extends SqlRow>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[]
-  if (result && typeof result === 'object' && Array.isArray((result as { data?: unknown }).data)) {
-    return (result as { data: T[] }).data
+  const data = result && typeof result === 'object' ? (result as { data?: unknown }).data : undefined
+  if (Array.isArray(data)) return data as T[]
+  // Some SQL resources serialize an empty result as an empty data object.
+  if (data && typeof data === 'object' && Object.getPrototypeOf(data) === Object.prototype && Object.keys(data).length === 0) {
+    return []
   }
-  throw new Error('Live SQL resource returned neither an array nor a { data: [...] } result')
+  throw new Error('Live SQL resource returned an unsupported row result')
 }
 
 async function assertEnvironmentGate(
