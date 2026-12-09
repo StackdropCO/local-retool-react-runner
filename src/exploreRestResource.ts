@@ -1,4 +1,5 @@
 import { logQuery } from './queryLog.js'
+import { isReadOnlyPost } from './readOnlyPosts.js'
 import { DEFAULT_EXPLORE_ROWS, runRetoolExplore, type RetoolExplorePayload } from './retoolExplore.js'
 
 export type ExploreRestRequest = {
@@ -49,7 +50,7 @@ export function createExploreRestResource(
     const method = String(request?.method ?? 'GET').toUpperCase()
     const path = String(request?.path ?? '')
     if (!path) throw new Error(`Retool REST resource ${entry.displayName} requires a path`)
-    const mutative = !READ_METHODS.has(method)
+    const mutative = !READ_METHODS.has(method) && !isReadOnlyPost(method, path)
     if (mutative && !options.writes) {
       throw new Error(`Write blocked (read-only mode). Retool REST method: ${method}`)
     }

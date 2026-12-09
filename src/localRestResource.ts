@@ -1,5 +1,6 @@
 import type { LocalResourceDefinition, LocalResourceOperation } from './localResourceConfig.js'
 import { logQuery } from './queryLog.js'
+import { isReadOnlyPost } from './readOnlyPosts.js'
 
 export type LocalRestRequest = {
   method?: string
@@ -69,7 +70,7 @@ export function createLocalRestResource(
     const path = rawPath.startsWith('/') ? rawPath : `/${rawPath}`
     const normalizedRequest = { ...request, path }
     const operation = safeOperation(definition, method, path)
-    if (!options.writes && !READ_METHODS.has(method)) {
+    if (!options.writes && !READ_METHODS.has(method) && !isReadOnlyPost(method, path)) {
       throw new Error(`Write blocked (read-only mode). Local REST method: ${method}`)
     }
     const headers = requestHeaders(operation, normalizedRequest)
