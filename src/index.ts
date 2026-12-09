@@ -11,6 +11,7 @@ import { resolveAppDirectory } from './scan.js'
 import { parseRetoolEnvironment } from './environment.js'
 import { resolveCurrentUser } from './currentUser.js'
 import { MCP_URL } from './paths.js'
+import { parseReadOnlyPosts } from './readOnlyPosts.js'
 
 function arg(name: string, fallback?: string) {
   const i = process.argv.indexOf(`--${name}`)
@@ -25,6 +26,7 @@ async function main() {
   const writes = has('writes')
   const environmentName = parseRetoolEnvironment(arg('environment', 'staging'))
   const branch = arg('branch', '')!
+  const readOnlyPosts = parseReadOnlyPosts(config.readOnlyPosts)
   const exploreCheckoutDir = arg('checkout', arg('explore-checkout', config.exploreCheckoutDir || ''))!
   let appDir = requestedApp
   try {
@@ -54,6 +56,9 @@ async function main() {
   console.log(`[runner] environment=${environmentName}`)
   console.log(`[runner] mode=${writes ? 'READ-WRITE' : 'read-only'} (use --writes to enable writes)`)
   if (exploreCheckoutDir) console.log(`[runner] retool-explore=${exploreCheckoutDir}`)
+  for (const [resource, paths] of Object.entries(readOnlyPosts)) {
+    console.log(`[runner] read-only POST allowed: ${resource} ${paths.join(', ')}`)
+  }
   ensureFrontendDeps(appDir)
   const cli = await connectRetoolCli(exploreCheckoutDir, { allowMutative: writes })
   const mcpUrl = arg('mcp-url', config.mcpUrl || MCP_URL)!
@@ -77,6 +82,7 @@ async function main() {
     environmentName,
     mcp: resources,
     exploreCheckoutDir,
+    readOnlyPosts,
     // Read on each request so changing the persona in the panel does not
     // require restarting backend query execution.
     currentUser: () => resolveCurrentUser(readConfig().currentUser),

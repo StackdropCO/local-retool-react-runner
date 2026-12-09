@@ -12,6 +12,7 @@ import { loadLocalResourceDefinitions, type LocalResourceMap } from './localReso
 import type { RetoolEnvironment } from './environment.js'
 import { resolveCurrentUser, type CurrentUser } from './currentUser.js'
 import { validateRetoolCheckout } from './retoolExplore.js'
+import type { ReadOnlyPostConfig } from './readOnlyPosts.js'
 
 // The app frontend lives outside the tool root, so Vite can't resolve its bare
 // npm imports (react, radix, lucide, ...) — those packages are installed in the
@@ -86,6 +87,8 @@ export async function startServer(opts: {
   mcp: McpClient
   currentUser?: CurrentUser | (() => CurrentUser)
   exploreCheckoutDir?: string
+  /** Per-resource POST paths allowed in read-only mode, from config.json. */
+  readOnlyPosts?: ReadOnlyPostConfig
 }) {
   const currentUser = () => resolveCurrentUser(
     typeof opts.currentUser === 'function' ? opts.currentUser() : opts.currentUser,
@@ -146,6 +149,7 @@ export async function startServer(opts: {
       environmentName: opts.environmentName,
       localResources: endpointLocalResources,
       exploreCheckoutDir: opts.exploreCheckoutDir,
+      readOnlyPosts: opts.readOnlyPosts,
     })
     const runner = createRunner({ appDir: opts.appDir, globals, user: currentUser() })
     try {

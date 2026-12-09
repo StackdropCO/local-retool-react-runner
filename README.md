@@ -499,6 +499,25 @@ await exampleUpload.query({
 `DELETE` require `--writes`. Redirects are not followed, and logs omit request
 bodies, authorization headers, and signed query values.
 
+### Read-only POST paths
+
+Some APIs put a search or lookup behind `POST`. To call one in read-only mode,
+list its exact path under the resource in `config.json`, keyed by resource id or
+display name. Nothing is allowed by default, and the list applies to both local
+REST resources and `rawRequest` resources run through `retool resource explore`.
+
+```json
+{
+  "readOnlyPosts": {
+    "My REST resource": ["/records/search"]
+  }
+}
+```
+
+Paths match exactly (leading and trailing slashes and the query string are
+ignored), and only for `POST`. Add a path only after checking the API's docs say
+it changes nothing. The runner logs each allowed path at startup.
+
 ## Simulated users
 
 The panel's **Emulated current user** editor controls the identity exposed by
@@ -833,7 +852,8 @@ local when committing runner changes. The expected app entry point is
   `retool resource explore`; this requires a valid CLI checkout configured as
   `exploreCheckoutDir` or passed with `--explore-checkout`.
 - Read-only mode detects common SQL mutation statements and blocks non-read
-  methods for local REST resources. It is a safety layer, not a database or
+  methods for REST resources, apart from any `readOnlyPosts` paths you
+  configure. It is a safety layer, not a database or
   network sandbox.
 - Typechecking models generated Retool hooks and resource globals virtually. It
   catches TypeScript and integration-shape errors but does not execute queries

@@ -53,7 +53,7 @@ async function responseData(response: Response): Promise<unknown> {
 
 export function createLocalRestResource(
   definition: LocalResourceDefinition,
-  options: { writes: boolean; endpoint: string; fetchImpl?: typeof fetch },
+  options: { writes: boolean; endpoint: string; fetchImpl?: typeof fetch; readOnlyPosts?: ReadonlySet<string> },
 ): {
   query(request: LocalRestRequest): Promise<LocalRestResponse>
   rawRequest(request: LocalRestRequest): Promise<LocalRestResponse>
@@ -70,7 +70,7 @@ export function createLocalRestResource(
     const path = rawPath.startsWith('/') ? rawPath : `/${rawPath}`
     const normalizedRequest = { ...request, path }
     const operation = safeOperation(definition, method, path)
-    if (!options.writes && !READ_METHODS.has(method) && !isReadOnlyPost(method, path)) {
+    if (!options.writes && !READ_METHODS.has(method) && !isReadOnlyPost(method, path, options.readOnlyPosts ?? new Set())) {
       throw new Error(`Write blocked (read-only mode). Local REST method: ${method}`)
     }
     const headers = requestHeaders(operation, normalizedRequest)
