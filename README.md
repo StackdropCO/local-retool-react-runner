@@ -17,6 +17,12 @@ pushes Git changes on its own and cannot publish an app live.
 
 ## What's new in this release
 
+- **Read-only POST paths:** APIs that put a search or lookup behind `POST` can
+  be called in read-only mode once you list the exact path for that resource in
+  `config.json`. Nothing is allowed by default. See
+  [Read-only POST paths](#read-only-post-paths).
+- **First run without MCP:** the panel opens and saves settings before any MCP
+  URL is configured; MCP stays optional.
 - **SQL compatibility:** backend endpoints can use `queryStreamRaw(sql, params?)`
   in local previews. Live SQL tests accept empty results from drivers that return
   `{ data: {} }`, and PostgreSQL schema capture preserves full sequence bounds.
@@ -53,7 +59,7 @@ pushes Git changes on its own and cannot publish an app live.
 
 ### Local React runtime
 
-- Runs the checked-in `frontend/App.tsx` with Vite—no generated app copy.
+- Runs the checked-in `frontend/App.tsx` with Vite, with no generated app copy.
 - Hot-reloads frontend components, libraries, and CSS.
 - Executes the app's checked-in TypeScript backend endpoints locally.
 - Restarts backend and runner code automatically under `pnpm dev`.
@@ -88,6 +94,8 @@ pushes Git changes on its own and cannot publish an app live.
 - Supports OpenAPI-annotated REST resources through dynamic method proxies.
 - Can execute configured private REST resources locally from an OpenAPI policy.
 - Defaults to staging and read-only execution; write mode is opt-in.
+- Lets you allow specific read-only `POST` paths per resource without turning
+  on write mode.
 - Records resource calls, outcomes, failures, row counts, and duration in local
   JSON Lines query history.
 
@@ -163,9 +171,10 @@ Open [http://localhost:5170](http://localhost:5170). On a fresh checkout, use
 Settings to configure your own Retool host and source directories. The runner
 saves machine-local settings in the Git-ignored `config.json`.
 
-The Retool CLI connection is sufficient to run previews. To enable automatic MCP
-routing for supported reads and discover groups for the emulated current user,
-authorize your organization's MCP URL in Settings.
+The Retool CLI connection is sufficient to run previews, and the MCP URL can
+stay empty on first run. To enable automatic MCP routing for supported reads and
+discover groups for the emulated current user, authorize your organization's MCP
+URL in Settings.
 
 Under **Settings → CLI checkouts**, the panel automatically detects the installed
 Retool CLI, its default authenticated host, and available apps. If authentication
@@ -266,11 +275,11 @@ pnpm panel -- --port 5170
 | --- | --- | --- | --- |
 | `--checkout <path>` | No | Saved `exploreCheckoutDir` | Checkout created by `retool clone`; used for both app source and resources. |
 | `--app <path>` | No | The sole app under the checkout | Absolute app path or path relative to the checkout. |
-| `--explore-checkout <path>` | No | — | Backward-compatible alias for `--checkout`. |
+| `--explore-checkout <path>` | No | None | Backward-compatible alias for `--checkout`. |
 | `--port <number>` | No | `5174` | Port for the app preview. |
 | `--environment <name>` | No | `staging` | Retool environment: `staging` or `production`. |
 | `--writes` | No | Off | Permit mutating resource calls. |
-| `--branch <name>` | No | — | Validate that `--app` belongs to this existing worktree branch. |
+| `--branch <name>` | No | None | Validate that `--app` belongs to this existing worktree branch. |
 
 Examples:
 
@@ -358,6 +367,10 @@ stops if a resource cannot be resolved, and the panel reports the environment
 and missing resource names. The runner never falls back from staging to
 production.
 
+Read-only mode blocks every `POST`, `PUT`, `PATCH`, and `DELETE` call unless a
+`POST` path is listed for that resource under `readOnlyPosts` in `config.json`
+(see [Read-only POST paths](#read-only-post-paths)).
+
 An already-running app is not silently reused with a different environment or
 write mode. Stop it before changing either setting. Private local OpenAPI
 resources use their configured local base URL instead of the Retool environment.
@@ -372,12 +385,12 @@ pnpm typecheck -- --app "/absolute/path/to/retool-app"
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `--app <app>` | Yes | — | Absolute app path, or a path relative to `--checkout`. |
+| `--app <app>` | Yes | None | Absolute app path, or a path relative to `--checkout`. |
 | `--checkout <path>` | No | Path saved by the panel | Retool CLI checkout used to resolve a relative app path. |
-| `--branch <name>` | No | — | Enable optional validation against an existing Git worktree. |
+| `--branch <name>` | No | None | Enable optional validation against an existing Git worktree. |
 | `--repo <path>` | No | Path saved by the panel | Legacy alias used with `--branch`. |
 | `--json` | No | Off | Emit one structured JSON result instead of text diagnostics. |
-| `--help`, `-h` | No | — | Print usage and exit successfully. |
+| `--help`, `-h` | No | None | Print usage and exit successfully. |
 
 The command checks the app's `frontend/` and `backend/` files without writing
 generated hooks, resource declarations, configuration, or dependencies into the
@@ -453,11 +466,11 @@ credentials. When the runner finds cached MCP authorization for the selected
 host, it can also route supported reads over MCP.
 The following local data is excluded from Git by this repository:
 
-- `.mcp-auth/` — Retool MCP authorization cached per host.
-- `config.json` — the saved CLI parent, Git repository, current user, MCP URL,
-  and most recent CLI checkout.
-- `logs/` — resource query history.
-- `.local-resources/` — private OpenAPI definitions and local base URLs.
+- `.mcp-auth/`: Retool MCP authorization cached per host.
+- `config.json`: the saved CLI parent, Git repository, current user, MCP URL,
+  most recent CLI checkout, and any read-only POST paths.
+- `logs/`: resource query history.
+- `.local-resources/`: private OpenAPI definitions and local base URLs.
 
 Do not copy these files into commits, issue reports, or support messages without
 reviewing them for credentials and sensitive application data.
@@ -853,8 +866,7 @@ local when committing runner changes. The expected app entry point is
   `exploreCheckoutDir` or passed with `--explore-checkout`.
 - Read-only mode detects common SQL mutation statements and blocks non-read
   methods for REST resources, apart from any `readOnlyPosts` paths you
-  configure. It is a safety layer, not a database or
-  network sandbox.
+  configure. It is a safety layer, not a database or network sandbox.
 - Typechecking models generated Retool hooks and resource globals virtually. It
   catches TypeScript and integration-shape errors but does not execute queries
   or prove that remote data and permissions are valid.
