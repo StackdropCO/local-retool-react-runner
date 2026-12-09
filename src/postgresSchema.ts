@@ -45,7 +45,9 @@ export async function capturePostgresSchema(
     `),
     options.runSql(`
       SELECT schemaname AS schema_name, sequencename AS sequence_name,
-             data_type, start_value, min_value, max_value, increment_by, cycle
+             data_type::text AS data_type, start_value::text AS start_value,
+             min_value::text AS min_value, max_value::text AS max_value,
+             increment_by::text AS increment_by, cycle
       FROM pg_sequences
       WHERE schemaname IN (${filter})
       ORDER BY schemaname, sequencename

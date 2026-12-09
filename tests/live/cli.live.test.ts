@@ -12,7 +12,7 @@ let live: LiveSqlRunner
 describe('real SQL through Retool CLI', () => {
   beforeAll(async () => {
     live = await createCliSqlRunner({
-      resources: { databricks: resourceBinding },
+      resources: { database: resourceBinding },
       checkoutDir,
       environmentName: process.env.LIVE_SQL_ENVIRONMENT ?? 'staging',
     })
@@ -23,7 +23,7 @@ describe('real SQL through Retool CLI', () => {
   })
 
   it('executes SQL against the configured real resource', async () => {
-    const rows = await live.runSql<{ ok: number | string }>('databricks', 'SELECT 1 AS ok')
+    const rows = await live.runSql<{ ok: number | string }>('database', 'SELECT 1 AS ok')
 
     expect(rows).toHaveLength(1)
     expect(Number(rows[0].ok)).toBe(1)

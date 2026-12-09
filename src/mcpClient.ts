@@ -9,7 +9,8 @@ import { FileOAuthProvider, waitForCallback } from './oauthProvider.js'
 // Non-interactive: is there a cached token for this MCP host? (Does not connect
 // or open a browser — safe for a status check.)
 export function hasCachedAuth(url: string = MCP_URL): boolean {
-  return existsSync(join(authDir(new URL(url).host), 'tokens.json'))
+  const host = URL.parse(url)?.host
+  return Boolean(host && existsSync(join(authDir(host), 'tokens.json')))
 }
 
 export type ResourceBinding = { resource_id: string; variable_name: string; type: string; display_name?: string }

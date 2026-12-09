@@ -17,6 +17,14 @@ pushes Git changes on its own and cannot publish an app live.
 
 ## What's new in this release
 
+- **SQL compatibility:** backend endpoints can use `queryStreamRaw(sql, params?)`
+  in local previews. Live SQL tests accept empty results from drivers that return
+  `{ data: {} }`, and PostgreSQL schema capture preserves full sequence bounds.
+- **New backend endpoints:** when Retool has yet to add an endpoint to
+  `resourceReferencesByFile`, the local preview supplies the app's declared
+  resources so you can test the endpoint before refreshing the manifest.
+- **Local workflow testing:** inspect a workflow in the panel or validate and run
+  it with fixtures or disposable PostgreSQL.
 - **Environment-aware previews:** choose staging or production in the panel or
   CLI. Staging is the default, and the environment is forwarded to every Retool
   resource call.
@@ -74,9 +82,9 @@ pushes Git changes on its own and cannot publish an app live.
 ### Retool resources and safety
 
 - Uses `retool auth login` credentials and a `retool clone` checkout.
-- Resolves resources by UUID from the app manifest and keeps them scoped to the
-  backend endpoint that declared them.
-- Supports SQL `.query(sql)` and `.query(sql, params)` interfaces.
+- Resolves resources by UUID from the app manifest, using endpoint-specific
+  declarations where available.
+- Supports SQL `.query(sql, params?)` and `.queryStreamRaw(sql, params?)`.
 - Supports OpenAPI-annotated REST resources through dynamic method proxies.
 - Can execute configured private REST resources locally from an OpenAPI policy.
 - Defaults to staging and read-only execution; write mode is opt-in.
@@ -139,7 +147,7 @@ cd local-retool-react-runner
 nvm install
 nvm use
 corepack enable
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 If you do not use nvm, confirm that `node --version` reports v22.13 or newer
@@ -151,9 +159,13 @@ Start the control panel:
 pnpm panel
 ```
 
-Open [http://localhost:5170](http://localhost:5170). The shared MCP metadata
-connection appears above the two source settings and is used only to discover
-groups for the emulated current user.
+Open [http://localhost:5170](http://localhost:5170). On a fresh checkout, use
+Settings to configure your own Retool host and source directories. The runner
+saves machine-local settings in the Git-ignored `config.json`.
+
+The Retool CLI connection is sufficient to run previews. To enable automatic MCP
+routing for supported reads and discover groups for the emulated current user,
+authorize your organization's MCP URL in Settings.
 
 Under **Settings → CLI checkouts**, the panel automatically detects the installed
 Retool CLI, its default authenticated host, and available apps. If authentication
@@ -234,10 +246,7 @@ pnpm panel # http://localhost:5170
 | `pnpm typecheck -- --app <path>` | Typecheck one app directly. |
 | `pnpm exec vitest run --root <app-path>` | Run an app's local Vitest suite using the runner's installed Vitest. |
 | `pnpm test` | Run the runner's Vitest suite. |
-
-`pnpm probe` is an internal maintainer diagnostic tied to repository-specific
-test resource UUIDs. It is not a portable connectivity check or part of the
-supported public CLI.
+| `pnpm probe` | Check authentication and group discovery for the configured Retool MCP server. Uses `RETOOL_MCP_URL` or the URL saved in the panel. |
 
 ### Panel options
 
@@ -440,10 +449,11 @@ test needs authenticated Retool resources.
 ## Authentication and local data
 
 Authenticate with `retool auth login`; the Retool CLI owns and refreshes its
-credentials. The active preview does not read this runner's legacy MCP cache.
+credentials. When the runner finds cached MCP authorization for the selected
+host, it can also route supported reads over MCP.
 The following local data is excluded from Git by this repository:
 
-- `.mcp-auth/` — legacy, currently inactive MCP credentials.
+- `.mcp-auth/` — Retool MCP authorization cached per host.
 - `config.json` — the saved CLI parent, Git repository, current user, MCP URL,
   and most recent CLI checkout.
 - `logs/` — resource query history.
@@ -489,6 +499,25 @@ await exampleUpload.query({
 `DELETE` require `--writes`. Redirects are not followed, and logs omit request
 bodies, authorization headers, and signed query values.
 
+### Read-only POST paths
+
+Some APIs put a search or lookup behind `POST`. To call one in read-only mode,
+list its exact path under the resource in `config.json`, keyed by resource id or
+display name. Nothing is allowed by default, and the list applies to both local
+REST resources and `rawRequest` resources run through `retool resource explore`.
+
+```json
+{
+  "readOnlyPosts": {
+    "My REST resource": ["/records/search"]
+  }
+}
+```
+
+Paths match exactly (leading and trailing slashes and the query string are
+ignored), and only for `POST`. Add a path only after checking the API's docs say
+it changes nothing. The runner logs each allowed path at startup.
+
 ## Simulated users
 
 The panel's **Emulated current user** editor controls the identity exposed by
@@ -524,7 +553,9 @@ contents may be sensitive.
 2. The runner provides Retool-generated backend hooks as in-memory Vite virtual
    modules that post to `/rpc/:endpoint`.
 3. The RPC route executes the app's own `backend/<group>/<endpoint>.ts` locally.
-4. Resource globals declared by that endpoint are injected at runtime.
+4. The runner uses that endpoint's `resourceReferencesByFile` entry to select
+   resource globals. An explicit empty entry selects no resources. A missing
+   entry falls back to the union of resources declared elsewhere in the app.
 5. Verified reads on MCP-compatible generated resource types run over the
    persistent Retool MCP connection when it has already been authorized.
    Plain REST, writes, unsupported resources, and ambiguous operations run
@@ -534,7 +565,7 @@ contents may be sensitive.
 6. Calls started together by one RPC request (for example, calls inside the
    same `Promise.all`) are coalesced into one CLI invocation. Calls separated
    by an `await` remain separate because the later code depends on the earlier
-   result. Locally verified reads may share Fleet's CLI classification override;
+   result. Locally verified reads may share the CLI classification override;
    unclassified REST operations remain isolated so read-only gating is preserved.
 
 ## Programmatic live SQL tests
@@ -549,7 +580,7 @@ resource UUID is required:
 
 ```sh
 RETOOL_CLI_CHECKOUT=/absolute/path/to/retool-checkout \
-LIVE_SQL_RESOURCE_BINDING=databricks \
+LIVE_SQL_RESOURCE_BINDING=your_sql_binding \
 LIVE_SQL_ENVIRONMENT=staging \
 pnpm test:live
 ```
@@ -592,7 +623,7 @@ is a useful fallback:
 
 ```ts
 const live = await createCliSqlRunner({
-  resources: { postgres: 'lakebaseRetoolOltp' },
+  resources: { postgres: 'your_postgres_binding' },
   checkoutDir: process.env.RETOOL_CLI_CHECKOUT!,
   environmentName: 'staging',
   environmentGate: {
@@ -625,7 +656,7 @@ Capture a schema-only fixture once through an authenticated Retool CLI checkout:
 
 ```sh
 pnpm schema:postgres -- \
-  --binding lakebaseRetoolOltp \
+  --binding your_postgres_binding \
   --checkout /absolute/path/to/retool-checkout \
   --environment staging \
   --out tests/fixtures/postgres-schema.sql
@@ -698,11 +729,11 @@ fail-closed modes:
 
 ```sh
 pnpm workflow -- \
-  --workflow "/absolute/path/to/retool-ops/workflows/My Workflow" \
+  --workflow "/absolute/path/to/apps-repo/workflows/My Workflow" \
   --mode dry-run
 
 pnpm workflow -- \
-  --workflow "/absolute/path/to/retool-ops/workflows/My Workflow" \
+  --workflow "/absolute/path/to/apps-repo/workflows/My Workflow" \
   --mode mock \
   --fixture ./tests/workflows/my-workflow.mock.yml
 ```
@@ -763,7 +794,7 @@ it('builds a report using local writes and mocked warehouse data', async () => {
   const runner = createBackendTestRunner({
     appDir: '/absolute/path/to/app',
     globals: {
-      lakebaseRetoolOltp: createPostgresTestResource(database),
+      postgresDb: createPostgresTestResource(database),
       databricks: databricks.resource,
     },
     user: { email: 'integration-test@example.test' },
@@ -784,19 +815,25 @@ such as `slack.chat.postMessage(...)`. These backend integration tests receive
 only the globals listed in the test, so no fallback to MCP or a Retool
 environment is possible.
 
-Resources are matched using UUIDs from `resourceReferencesByFile`, not display
-names, and stay scoped to the endpoint that declared them. If generated Retool
+The live preview matches resources by UUID using `resourceReferencesByFile`.
+If generated Retool
 types use different casing from the checked-in app, the runner can expose the
 app spelling and retry the generated spelling for a precise undefined-binding
 error. Ambiguous aliases fail during startup.
 
 Frontend dependencies required by an app are installed in this runner's
-`node_modules`; they are not written into the apps repository. The expected app
-entry point is `frontend/App.tsx`, and `orgTheme.css` is optional.
+`node_modules`. The app's `frontend/package.json` supplies package names and
+versions. If preview startup installs a missing package, pnpm updates the
+runner's local `package.json` and `pnpm-lock.yaml`. Keep app-only additions
+local when committing runner changes. The expected app entry point is
+`frontend/App.tsx`, and `orgTheme.css` is optional.
 
 ## Compatibility
 
-- SQL resources exposing `.query(sql)` or `.query(sql, params)` are supported.
+- SQL resources support `.query(sql, params?)` and `.queryStreamRaw(sql, params?)`.
+  The local raw stream contains one UTF-8 JSON chunk from a buffered query.
+  When an endpoint returns that stream, the runner decodes it into the RPC
+  result. Upstream streaming and its performance characteristics aren’t emulated.
 - OpenAPI-annotated REST resources are supported through a dynamic method proxy.
 - Other resource types may require a dedicated shim.
 - Very large analytical queries may exceed MCP or upstream gateway limits even
@@ -815,7 +852,8 @@ entry point is `frontend/App.tsx`, and `orgTheme.css` is optional.
   `retool resource explore`; this requires a valid CLI checkout configured as
   `exploreCheckoutDir` or passed with `--explore-checkout`.
 - Read-only mode detects common SQL mutation statements and blocks non-read
-  methods for local REST resources. It is a safety layer, not a database or
+  methods for REST resources, apart from any `readOnlyPosts` paths you
+  configure. It is a safety layer, not a database or
   network sandbox.
 - Typechecking models generated Retool hooks and resource globals virtually. It
   catches TypeScript and integration-shape errors but does not execute queries

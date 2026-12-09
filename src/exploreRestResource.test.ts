@@ -29,6 +29,31 @@ describe('createExploreRestResource', () => {
     await expect(resource.query({ path: 'vehicle' })).resolves.toEqual({ data: { ok: true } })
   })
 
+  it('lets configured read-only POSTs through in read-only mode', async () => {
+    const explore = vi.fn<ExploreRunner>().mockResolvedValue({ ran: true, data: { data: { items: [] } } })
+    const resource = createExploreRestResource(entry, {
+      checkoutDir: '/checkout', environmentName: 'staging', writes: false, endpoint: 'vehicles', explore,
+      readOnlyPosts: new Set(['records/search']),
+    })
+    await expect(resource.rawRequest({ method: 'POST', path: '/records/search', body: '{}' }))
+      .resolves.toEqual({ data: { items: [] } })
+    await expect(resource.rawRequest({ method: 'POST', path: '/records/search/extra' }))
+      .rejects.toThrow(/write blocked/i)
+    await expect(resource.rawRequest({ method: 'DELETE', path: '/records/search' }))
+      .rejects.toThrow(/write blocked/i)
+    expect(explore).toHaveBeenCalledTimes(1)
+  })
+
+  it('blocks every POST in read-only mode when none are configured', async () => {
+    const explore = vi.fn<ExploreRunner>()
+    const resource = createExploreRestResource(entry, {
+      checkoutDir: '/checkout', environmentName: 'staging', writes: false, endpoint: 'vehicles', explore,
+    })
+    await expect(resource.rawRequest({ method: 'POST', path: '/records/search' }))
+      .rejects.toThrow(/write blocked/i)
+    expect(explore).not.toHaveBeenCalled()
+  })
+
   it('blocks mutating methods before spawning unless writes are enabled', async () => {
     const explore = vi.fn<ExploreRunner>()
     const readOnly = createExploreRestResource(entry, {

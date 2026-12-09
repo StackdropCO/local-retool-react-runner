@@ -12,6 +12,7 @@ import { loadLocalResourceDefinitions, type LocalResourceMap } from './localReso
 import type { RetoolEnvironment } from './environment.js'
 import { resolveCurrentUser, type CurrentUser } from './currentUser.js'
 import { validateRetoolCheckout } from './retoolExplore.js'
+import type { ReadOnlyPostConfig } from './readOnlyPosts.js'
 
 // The app frontend lives outside the tool root, so Vite can't resolve its bare
 // npm imports (react, radix, lucide, ...) — those packages are installed in the
@@ -86,6 +87,8 @@ export async function startServer(opts: {
   mcp: McpClient
   currentUser?: CurrentUser | (() => CurrentUser)
   exploreCheckoutDir?: string
+  /** Per-resource POST paths allowed in read-only mode, from config.json. */
+  readOnlyPosts?: ReadOnlyPostConfig
 }) {
   const currentUser = () => resolveCurrentUser(
     typeof opts.currentUser === 'function' ? opts.currentUser() : opts.currentUser,
@@ -129,7 +132,10 @@ export async function startServer(opts: {
 
   app.post('/rpc/:endpoint', async (req, res) => {
     const endpoint = req.params.endpoint
-    const endpointResourceIds = new Set((refsByEndpoint[endpoint] ?? []).map((ref) => ref.name))
+    // package.json's resourceReferencesByFile can lag behind new endpoints (it is refreshed by
+    // Retool, not by local edits): an endpoint with no entry gets every app resource.
+    const endpointRefs = Object.hasOwn(refsByEndpoint, endpoint) ? refsByEndpoint[endpoint] : refs
+    const endpointResourceIds = new Set(endpointRefs.map((ref) => ref.name))
     const endpointMap = Object.fromEntries(
       Object.entries(map).filter(([resourceId]) => endpointResourceIds.has(resourceId)),
     )
@@ -143,6 +149,7 @@ export async function startServer(opts: {
       environmentName: opts.environmentName,
       localResources: endpointLocalResources,
       exploreCheckoutDir: opts.exploreCheckoutDir,
+      readOnlyPosts: opts.readOnlyPosts,
     })
     const runner = createRunner({ appDir: opts.appDir, globals, user: currentUser() })
     try {
@@ -150,7 +157,7 @@ export async function startServer(opts: {
       const result = opts.mcp.batchCalls
         ? await opts.mcp.batchCalls(execute)
         : await execute()
-      res.json({ result })
+      res.json({ result: await decodeRawStream(result) })
     } catch (err: any) {
       res.status(400).json({ __error: true, error: String(err?.message ?? err) })
     }
@@ -191,4 +198,13 @@ export async function startServer(opts: {
       })
     })
   })
+}
+
+/** A backend that returns `queryStreamRaw`'s stream gets its bytes decoded back to JSON, as Retool does. */
+export async function decodeRawStream(value: unknown): Promise<unknown> {
+  if (!value || typeof value !== 'object' || typeof (value as any)[Symbol.asyncIterator] !== 'function') return value
+  const chunks: Uint8Array[] = []
+  for await (const c of value as AsyncIterable<Uint8Array | string>) chunks.push(typeof c === 'string' ? new TextEncoder().encode(c) : c)
+  const text = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8')
+  return text ? JSON.parse(text) : null
 }

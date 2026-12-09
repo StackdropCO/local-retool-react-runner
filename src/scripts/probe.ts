@@ -1,22 +1,18 @@
+import { readConfig } from '../config.js'
 import { connectMcp } from '../mcpClient.js'
-
-// The Shift Utilization Dashboard's real resource UUIDs (from its package.json
-// resourceReferencesByFile). Resource.name IS the UUID.
-const DATABRICKS = 'bc69c6a3-b8dc-4dd1-81f7-10705ecc8ad3'
-const LAKEBASE = '089dd8fc-ec8d-4e34-8021-ef69d5ef7338'
+import { MCP_URL } from '../paths.js'
 
 async function main() {
-  const mcp = await connectMcp()
-  console.log('[probe] connected + authorized')
+  const url = MCP_URL || readConfig().mcpUrl
+  if (!url) throw new Error('Set RETOOL_MCP_URL or save an MCP URL in the control panel.')
 
-  const bindings = await mcp.getResourceBindings([DATABRICKS, LAKEBASE])
-  console.log('[probe] bindings:', bindings.map((b) => `${b.resource_id.slice(0, 8)}→${b.variable_name} (${b.type})`).join(', '))
-
-  const db = bindings.find((b) => b.resource_id === DATABRICKS)!
-  const out = await mcp.executeResourceTs([DATABRICKS], `return await ${db.variable_name}.query("SELECT 1 AS ok")`)
-  console.log('[probe] Databricks SELECT 1 unwrapped result:', JSON.stringify(out).slice(0, 800))
-
-  await mcp.close()
+  const mcp = await connectMcp(url)
+  try {
+    const groups = await mcp.listGroups()
+    console.log(`[probe] Retool MCP is reachable. Visible groups returned: ${groups.length}.`)
+  } finally {
+    await mcp.close()
+  }
 }
 main().catch((e) => {
   console.error(e)

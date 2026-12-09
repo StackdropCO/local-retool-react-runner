@@ -16,6 +16,11 @@ export type Config = {
   currentUser?: CurrentUser
   /** A `retool clone` checkout used for app source and resource execution. */
   exploreCheckoutDir?: string
+  /**
+   * POST paths that only read, allowed in read-only mode. Keyed by resource
+   * id or display name, e.g. { "My API": ["/search"] }. Empty by default.
+   */
+  readOnlyPosts?: Record<string, string[]>
 }
 
 const FILE = join(TOOL_ROOT, 'config.json')

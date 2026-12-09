@@ -5,6 +5,7 @@ import { logQuery } from './queryLog.js'
 import type { LocalResourceMap } from './localResourceConfig.js'
 import { createLocalRestResource } from './localRestResource.js'
 import { createExploreRestResource, type ExploreRunner } from './exploreRestResource.js'
+import { readOnlyPostsFor, type ReadOnlyPostConfig } from './readOnlyPosts.js'
 
 export class WriteBlockedError extends Error {
   constructor(sql: string) {
@@ -138,6 +139,7 @@ export function buildGlobals(
     localFetchImpl?: typeof fetch
     exploreCheckoutDir?: string
     explore?: ExploreRunner
+    readOnlyPosts?: ReadOnlyPostConfig
   },
 ): Record<string, unknown> {
   const globals: Record<string, unknown> = {}
@@ -195,6 +197,7 @@ export function buildGlobals(
         writes: opts.writes,
         endpoint: opts.endpoint,
         fetchImpl: opts.localFetchImpl,
+        readOnlyPosts: readOnlyPostsFor(opts.readOnlyPosts, entry),
       })
       for (const binding of entry.sourceBindings) globals[binding] = proxy
       continue
@@ -206,6 +209,13 @@ export function buildGlobals(
           if (!opts.writes && write) throw new WriteBlockedError(sql)
           if (params !== undefined && !Array.isArray(params)) throw new Error('SQL query parameters must be an array')
           return run(entry, (binding) => buildSqlSnippet(binding, sql, params), { safeRead: !write })
+        },
+        // Local stand-in for Retool's streamed raw response: run the buffered query and
+        // expose it as a one-chunk byte stream of its JSON. server.ts decodes it back.
+        queryStreamRaw: async (sql: string, params?: unknown[]) => {
+          const result = await proxy.query(sql, params)
+          const bytes = new TextEncoder().encode(JSON.stringify(result))
+          return { async *[Symbol.asyncIterator]() { yield bytes } }
         },
       }
       for (const binding of entry.sourceBindings) globals[binding] = proxy
@@ -225,6 +235,7 @@ export function buildGlobals(
         environmentName: opts.environmentName ?? 'staging',
         writes: opts.writes,
         endpoint: opts.endpoint,
+        readOnlyPosts: readOnlyPostsFor(opts.readOnlyPosts, entry),
         explore: opts.explore ?? (async (code, exploreOptions) => ({
           ran: true,
           data: await mcp.executeResourceTs(
